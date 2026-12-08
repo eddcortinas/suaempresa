@@ -10,7 +10,7 @@
    ========================================================= */
 (() => {
   const CHAVE = "suaempresa-demo-servidor";
-  const VERSAO_DADOS = 1;
+  const VERSAO_DADOS = 2;
   const ADMIN = { usuario: "demo", senha: "demo" };
 
   // ?reiniciar no endereço: apaga tudo da demonstração neste aparelho e volta aos dados de exemplo
@@ -78,23 +78,23 @@
   const P = "Pedido", O = "Orçamento";
   const DOCS = [
     // 5 meses atrás
-    [5, 4, O, "Aprovado", 0, [item("linhoSala"), item("blackoutQuarto")], [[0, "entrada", 0.5, "Pix"], [14, "restante", 0.5, "Pix"]], 2442.55],
+    [5, 4, O, "Instalado", 0, [item("linhoSala"), item("blackoutQuarto")], [[0, "entrada", 0.5, "Pix"], [14, "restante", 0.5, "Pix"]], 2442.55],
     [5, 9, P, "Instalado", 1, [item("roloCozinha", 2), item("roloEscritorio")], [[0, "total", 1, "Cartão de crédito", 2]], 1363.31],
     [5, 15, O, "Perdido", 2, [item("doubleVision")], [], 1797.05],
     [5, 22, O, "Orçamento", 3, [item("vertical", 2)], [], 1647.36],
     // 4 meses
     [4, 3, P, "Instalado", 4, [item("vertical", 4), item("instalacao")], [[0, "entrada", 0.5, "Dinheiro"], [12, "restante", 0.5, "Pix"]], 3294.72],
-    [4, 11, O, "Aprovado", 5, [item("painel")], [[0, "total", 1, "Pix"]], 1304.47],
+    [4, 11, O, "Instalado", 5, [item("painel")], [[0, "total", 1, "Pix"]], 1304.47],
     [4, 18, O, "Perdido", 6, [item("romana", 2)], [], 1402.7],
     [4, 25, P, "Instalado", 7, [item("blackoutQuarto"), item("blackoutFilho")], [[0, "entrada", 0.5, "Pix"], [14, "restante", 0.5, "Pix"]], 2191.27],
     // 3 meses
-    [3, 2, O, "Aprovado", 8, [item("roloEscritorio", 3)], [[0, "total", 1, "Cartão de crédito", 2]], 2055.97],
+    [3, 2, O, "Instalado", 8, [item("roloEscritorio", 3)], [[0, "total", 1, "Cartão de crédito", 2]], 2055.97],
     [3, 8, P, "Instalado", 9, [item("linhoSala")], [[0, "entrada", 0.5, "Dinheiro"], [12, "restante", 0.5, "Pix"]], 1190.4],
     [3, 14, O, "Orçamento", 10, [item("doubleVision", 2)], [], 3594.1],
     [3, 20, O, "Perdido", 11, [item("horizontal", 2)], [], 728.01],
     [3, 27, P, "Instalado", 12, [item("roloSala"), item("instalacao")], [[0, "total", 1, "Pix"]], 2132.19],
     // 2 meses
-    [2, 5, O, "Aprovado", 13, [item("blackoutQuarto")], [[0, "entrada", 0.5, "Pix"], [14, "restante", 0.5, "Pix"]], 1252.15],
+    [2, 5, O, "Instalado", 13, [item("blackoutQuarto")], [[0, "entrada", 0.5, "Pix"], [14, "restante", 0.5, "Pix"]], 1252.15],
     [2, 12, P, "Instalado", 14, [item("painel"), item("roloCozinha")], [[0, "total", 1, "Cartão de crédito", 2]], 1643.46],
     [2, 19, O, "Orçamento", 15, [item("romana")], [], 701.35],
     [2, 26, P, "Instalado", 0, [item("vertical", 3)], [[0, "entrada", 0.5, "Dinheiro"], [12, "restante", 0.5, "Pix"]], 2471.04],
@@ -166,7 +166,16 @@
     return base + String(maior + 1).padStart(3, "0");
   }
 
+  // Data de pronto dos pedidos na Produção: um atrasado, um para hoje, uns perto e outros com folga
+  const PRAZOS = [-3, 0, 2, 9, 5, -1, 12];
+  let prazoVez = 0;
+  function prontoExemplo(tipo, status) {
+    const naProducao = status === "Aprovado" || status === "Em produção" || (tipo === "Pedido" && status === "Orçamento");
+    return naProducao ? maisDias(iso(HOJE), PRAZOS[prazoVez++ % PRAZOS.length]) : "";
+  }
+
   function criarExemplo() {
+    prazoVez = 0;
     banco = { versao: VERSAO_DADOS, docs: {}, contas: contasExemplo(), finVersao: 1, usuarios: {} };
     const ordenados = DOCS.map((d) => ({ d, data: noMes(d[0], d[1]) })).sort((a, b) => a.data.localeCompare(b.data));
     ordenados.forEach(({ d: [, , tipo, status, ci, itens, recibos, total], data }, i) => {
@@ -195,7 +204,7 @@
       const atualizado = new Date(Date.now() - (ordenados.length - i) * 36e5).toISOString();
       banco.docs[id] = {
         dados: { campos, itens: itens.map((x) => ({ ...x })) },
-        m: { n: numero, t: tipo, c: cliente, b: bairro, v: total, s: status, d: ADMIN.usuario, a: atualizado, x: 0, dt: data },
+        m: { n: numero, t: tipo, c: cliente, b: bairro, v: total, s: status, d: ADMIN.usuario, a: atualizado, x: 0, dt: data, pr: prontoExemplo(tipo, status) },
       };
     });
     return banco;
@@ -234,7 +243,7 @@
 
     if (r === "GET /orcamentos") {
       const itens = Object.entries(banco.docs).filter(([, d]) => podeVer(d.m)).map(([id, { m }]) => ({
-        id, numero: m.n, tipo: m.t, cliente: m.c, bairro: m.b, total: m.v, status: m.s, dono: m.d, atualizado: m.a, data: m.dt || "", arquivado: !!m.x,
+        id, numero: m.n, tipo: m.t, cliente: m.c, bairro: m.b, total: m.v, status: m.s, dono: m.d, atualizado: m.a, data: m.dt || "", pronto: m.pr || "", arquivado: !!m.x,
       }));
       itens.sort((a, b) => String(b.atualizado).localeCompare(String(a.atualizado)));
       return [200, { orcamentos: itens }];
@@ -268,6 +277,7 @@
         v: Math.round((Number(res.total) || 0) * 100) / 100,
         s: meta ? meta.s : "Orçamento", d: meta ? meta.d : quem.u, a: new Date().toISOString(), x: meta ? meta.x : 0,
         dt: /^\d{4}-\d{2}-\d{2}$/.test(String(res.data || "")) ? res.data : (meta && meta.dt) || "",
+        pr: (meta && meta.pr) || "",
       };
       banco.docs[id] = { dados: JSON.parse(JSON.stringify(dados.dados)), m: novoMeta };
       salvar();
@@ -281,6 +291,17 @@
         d.m.s = dados.status;
       } else d.m.x = dados.arquivado ? 1 : 0;
       d.m.a = new Date().toISOString();
+      salvar();
+      return [200, { ok: true }];
+    }
+
+    // Data em que o pedido fica pronto (tela Produção). Não mexe em "atualizado".
+    if (r === "POST /orcamentos/pronto") {
+      const pronto = String(dados.pronto || "");
+      if (pronto && !/^\d{4}-\d{2}-\d{2}$/.test(pronto)) return [400, { erro: "Data inválida." }];
+      const d = banco.docs[String(dados.id || "")];
+      if (!d || !podeVer(d.m)) return [404, { erro: "Orçamento não encontrado." }];
+      d.m.pr = pronto;
       salvar();
       return [200, { ok: true }];
     }
