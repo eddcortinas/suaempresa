@@ -325,14 +325,21 @@
         return { id, d, tipo: tipoValido(d.m.t || c.tipo), data, antigo: String(d.m.n || "") };
       });
       docs.sort((a, b) => a.data.localeCompare(b.data) || sequencia(a.antigo) - sequencia(b.antigo) || String(a.d.m.a).localeCompare(String(b.d.m.a)));
+      // Pedidos ficam com o número que já têm (tipo Pedido ou orçamento já aprovado); só os orçamentos são renumerados
+      const ehPedido = (x) => x.tipo === "Pedido" || ["Aprovado", "Em produção", "Pronto", "Instalado"].includes(x.d.m.s);
+      const ocupados = new Set(docs.filter(ehPedido).map((x) => x.antigo));
       const contagem = {};
-      docs.forEach((x) => { const base = baseNumero(x.tipo, x.data); contagem[base] = (contagem[base] || 0) + 1; x.novo = base + String(contagem[base]).padStart(3, "0"); });
+      docs.forEach((x) => {
+        if (ehPedido(x)) { x.novo = x.antigo; return; }
+        const base = baseNumero(x.tipo, x.data);
+        do { contagem[base] = (contagem[base] || 0) + 1; x.novo = base + String(contagem[base]).padStart(3, "0"); } while (ocupados.has(x.novo));
+      });
       const mudancas = docs.filter((x) => x.novo !== x.antigo);
       if (dados.aplicar) {
         mudancas.forEach((x) => { x.d.dados.campos = { ...(x.d.dados.campos || {}), numero: x.novo }; Object.assign(x.d.m, { n: x.novo, t: x.tipo, dt: x.data }); });
         salvar();
       }
-      return [200, { total: docs.length, aplicado: !!dados.aplicar, mudancas: mudancas.map((x) => ({ id: x.id, tipo: x.tipo, cliente: x.d.m.c || "", data: x.data, de: x.antigo, para: x.novo })) }];
+      return [200, { total: docs.length, pedidos: docs.filter(ehPedido).length, aplicado: !!dados.aplicar, mudancas: mudancas.map((x) => ({ id: x.id, tipo: x.tipo, cliente: x.d.m.c || "", data: x.data, de: x.antigo, para: x.novo })) }];
     }
     if (r === "GET /usuarios") {
       const usuarios = Object.entries(banco.usuarios).map(([email, u]) => ({ email, ativo: u.ativo, criado: u.criado }));
