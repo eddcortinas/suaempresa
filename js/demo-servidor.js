@@ -10,7 +10,7 @@
    ========================================================= */
 (() => {
   const CHAVE = "suaempresa-demo-servidor";
-  const VERSAO_DADOS = 2;
+  const VERSAO_DADOS = 3;
   const ADMIN = { usuario: "demo", senha: "demo" };
 
   // ?reiniciar no endereço: apaga tudo da demonstração neste aparelho e volta aos dados de exemplo
@@ -174,8 +174,18 @@
     return naProducao ? maisDias(iso(HOJE), PRAZOS[prazoVez++ % PRAZOS.length]) : "";
   }
 
+  // Instalação agendada (aba Instalação da Produção): o pronto hoje de manhã, os em produção nos próximos dias
+  const INSTALACOES = [[0, "manha"], [1, "tarde"], [3, "manha"]];
+  let instalacaoVez = 0;
+  function instalacaoExemplo(status) {
+    if (status !== "Pronto" && status !== "Em produção") return { in: "", ip: "" };
+    const [dias, periodo] = INSTALACOES[instalacaoVez++ % INSTALACOES.length];
+    return { in: maisDias(iso(HOJE), dias), ip: periodo };
+  }
+
   function criarExemplo() {
     prazoVez = 0;
+    instalacaoVez = 0;
     banco = { versao: VERSAO_DADOS, docs: {}, contas: contasExemplo(), finVersao: 1, usuarios: {} };
     const ordenados = DOCS.map((d) => ({ d, data: noMes(d[0], d[1]) })).sort((a, b) => a.data.localeCompare(b.data));
     ordenados.forEach(({ d: [, , tipo, status, ci, itens, recibos, total], data }, i) => {
@@ -204,7 +214,7 @@
       const atualizado = new Date(Date.now() - (ordenados.length - i) * 36e5).toISOString();
       banco.docs[id] = {
         dados: { campos, itens: itens.map((x) => ({ ...x })) },
-        m: { n: numero, t: tipo, c: cliente, b: bairro, v: total, s: status, d: ADMIN.usuario, a: atualizado, x: 0, dt: data, pr: prontoExemplo(tipo, status) },
+        m: { n: numero, t: tipo, c: cliente, b: bairro, v: total, s: status, d: ADMIN.usuario, a: atualizado, x: 0, dt: data, pr: prontoExemplo(tipo, status), ...instalacaoExemplo(status) },
       };
     });
     return banco;
@@ -243,7 +253,7 @@
 
     if (r === "GET /orcamentos") {
       const itens = Object.entries(banco.docs).filter(([, d]) => podeVer(d.m)).map(([id, { m }]) => ({
-        id, numero: m.n, tipo: m.t, cliente: m.c, bairro: m.b, total: m.v, status: m.s, dono: m.d, atualizado: m.a, data: m.dt || "", pronto: m.pr || "", arquivado: !!m.x,
+        id, numero: m.n, tipo: m.t, cliente: m.c, bairro: m.b, total: m.v, status: m.s, dono: m.d, atualizado: m.a, data: m.dt || "", pronto: m.pr || "", instalacao: m.in || "", periodo: m.ip || "", arquivado: !!m.x,
       }));
       itens.sort((a, b) => String(b.atualizado).localeCompare(String(a.atualizado)));
       return [200, { orcamentos: itens }];
@@ -278,6 +288,7 @@
         s: meta ? meta.s : "Orçamento", d: meta ? meta.d : quem.u, a: new Date().toISOString(), x: meta ? meta.x : 0,
         dt: /^\d{4}-\d{2}-\d{2}$/.test(String(res.data || "")) ? res.data : (meta && meta.dt) || "",
         pr: (meta && meta.pr) || "",
+        in: (meta && meta.in) || "", ip: (meta && meta.ip) || "",
       };
       banco.docs[id] = { dados: JSON.parse(JSON.stringify(dados.dados)), m: novoMeta };
       salvar();
@@ -302,6 +313,18 @@
       const d = banco.docs[String(dados.id || "")];
       if (!d || !podeVer(d.m)) return [404, { erro: "Orçamento não encontrado." }];
       d.m.pr = pronto;
+      salvar();
+      return [200, { ok: true }];
+    }
+
+    // Instalação agendada (aba Instalação da Produção): dia e período (manha ou tarde). Não mexe em "atualizado".
+    if (r === "POST /orcamentos/instalacao") {
+      const instalacao = String(dados.instalacao || "");
+      if (instalacao && !/^\d{4}-\d{2}-\d{2}$/.test(instalacao)) return [400, { erro: "Data inválida." }];
+      const d = banco.docs[String(dados.id || "")];
+      if (!d || !podeVer(d.m)) return [404, { erro: "Orçamento não encontrado." }];
+      d.m.in = instalacao;
+      d.m.ip = instalacao && ["manha", "tarde"].includes(dados.periodo) ? dados.periodo : "";
       salvar();
       return [200, { ok: true }];
     }
