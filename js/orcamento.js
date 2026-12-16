@@ -1826,8 +1826,10 @@ window.addEventListener("hashchange", () => { if (lerPedidoDoLink()) location.re
 
 /* ---------- Login ----------
    Login e senha são conferidos no servidor de acessos (Cloudflare Worker).
-   Demonstração: entra direto como administrador (usuário "demo"). */
-const CHAVE_ACESSO = "suaempresa-demo-acesso";
+   Demonstração: a página só abre depois de entrar (login demo, senha demo), como na versão de verdade. */
+const CHAVE_ACESSO = "suaempresa-demo-login";
+// Acesso guardado pela versão antiga (que entrava sozinha): apaga, para todo mundo passar pelo login
+try { localStorage.removeItem("suaempresa-demo-acesso"); sessionStorage.removeItem("suaempresa-demo-acesso"); } catch (e) {}
 const formLogin = document.querySelector("#form-login");
 const loginErro = document.querySelector("#login-erro");
 const botaoAcessos = document.querySelector("#abrir-acessos");
@@ -1878,13 +1880,11 @@ formLogin.addEventListener("submit", async (e) => {
   }
   try { (formLogin.lembrar.checked ? localStorage : sessionStorage).setItem(CHAVE_ACESSO, r.acesso); } catch (err) {}
   formLogin.reset();
-  try { sessionStorage.removeItem("suaempresa-demo-saiu"); } catch (err) {}
   liberar(r.adm, r.usuario);
 });
 
 document.querySelector("#sair").addEventListener("click", () => {
   apagarAcesso();
-  try { sessionStorage.setItem("suaempresa-demo-saiu", "1"); } catch (e) {}
   location.reload();
 });
 
@@ -2782,23 +2782,12 @@ async function iniciar() {
   importarRascunhos().then(sugerirNumero).then(abrirDocDoLink).then(carregarClientes);
 }
 
-// Demonstração: na primeira visita entra direto como administrador ("demo").
-// Depois de "Sair", a tela de login aparece (login demo, senha demo).
+// Login: sem acesso guardado neste aparelho, a tela de login fica aberta até entrar
 (async () => {
-  let saiu = false;
-  try { saiu = !!sessionStorage.getItem("suaempresa-demo-saiu"); } catch (e) {}
-  if (!lerAcesso() && !saiu) {
-    const r = await api("POST", "/login", { usuario: "demo", senha: "demo" });
-    try { localStorage.setItem(CHAVE_ACESSO, r.acesso); } catch (e) {}
-  }
-  if (!lerAcesso()) {
-    mostrarErroLogin("Demonstração: entre com o login demo e a senha demo.");
-    loginErro.style.color = "#1f6b33";
-    return formLogin.usuario.focus();
-  }
+  if (!lerAcesso()) return formLogin.usuario.focus();
   const r = await api("GET", "/eu").catch(() => null);
   if (r && r.ok) return liberar(r.adm, r.usuario);
   apagarAcesso();
-  mostrarErroLogin("Entre novamente (login demo, senha demo).");
+  mostrarErroLogin("Entre novamente.");
   formLogin.usuario.focus();
 })();
