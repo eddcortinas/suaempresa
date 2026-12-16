@@ -241,7 +241,7 @@
       if (!usuario || !senha) return [400, { erro: "Informe login e senha." }];
       if (usuario === ADMIN.usuario && senha === ADMIN.senha) return [200, { acesso: `demo:${usuario}`, usuario, adm: true }];
       const reg = banco.usuarios[usuario];
-      if (!reg || reg.senha !== senha) return [401, { erro: "Login ou senha incorretos. Na demonstração: login demo, senha demo." }];
+      if (!reg || reg.senha !== senha) return [401, { erro: "Login ou senha incorretos." }];
       if (!reg.ativo) return [403, { erro: "Seu acesso está bloqueado. Fale com o administrador." }];
       return [200, { acesso: `demo:${usuario}`, usuario, adm: false }];
     }
