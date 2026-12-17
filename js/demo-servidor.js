@@ -10,7 +10,7 @@
    ========================================================= */
 (() => {
   const CHAVE = "suaempresa-demo-servidor";
-  const VERSAO_DADOS = 3;
+  const VERSAO_DADOS = 4;
   const ADMIN = { usuario: "demo", senha: "demo" };
 
   // ?reiniciar no endereço: apaga tudo da demonstração neste aparelho e volta aos dados de exemplo
@@ -175,12 +175,12 @@
   }
 
   // Instalação agendada (aba Instalação da Produção): o pronto hoje de manhã, os em produção nos próximos dias
-  const INSTALACOES = [[0, "manha"], [1, "tarde"], [3, "manha"]];
+  const INSTALACOES = [[0, "manha", "Carlos"], [1, "tarde", "Marcos"], [3, "manha", ""]];
   let instalacaoVez = 0;
   function instalacaoExemplo(status) {
-    if (status !== "Pronto" && status !== "Em produção") return { in: "", ip: "" };
-    const [dias, periodo] = INSTALACOES[instalacaoVez++ % INSTALACOES.length];
-    return { in: maisDias(iso(HOJE), dias), ip: periodo };
+    if (status !== "Pronto" && status !== "Em produção") return { in: "", ip: "", im: "" };
+    const [dias, periodo, montador] = INSTALACOES[instalacaoVez++ % INSTALACOES.length];
+    return { in: maisDias(iso(HOJE), dias), ip: periodo, im: montador };
   }
 
   function criarExemplo() {
@@ -253,7 +253,7 @@
 
     if (r === "GET /orcamentos") {
       const itens = Object.entries(banco.docs).filter(([, d]) => podeVer(d.m)).map(([id, { m }]) => ({
-        id, numero: m.n, tipo: m.t, cliente: m.c, bairro: m.b, total: m.v, status: m.s, dono: m.d, atualizado: m.a, data: m.dt || "", pronto: m.pr || "", instalacao: m.in || "", periodo: m.ip || "", arquivado: !!m.x,
+        id, numero: m.n, tipo: m.t, cliente: m.c, bairro: m.b, total: m.v, status: m.s, dono: m.d, atualizado: m.a, data: m.dt || "", pronto: m.pr || "", instalacao: m.in || "", periodo: m.ip || "", montador: m.im || "", arquivado: !!m.x,
       }));
       itens.sort((a, b) => String(b.atualizado).localeCompare(String(a.atualizado)));
       return [200, { orcamentos: itens }];
@@ -288,7 +288,7 @@
         s: meta ? meta.s : "Orçamento", d: meta ? meta.d : quem.u, a: new Date().toISOString(), x: meta ? meta.x : 0,
         dt: /^\d{4}-\d{2}-\d{2}$/.test(String(res.data || "")) ? res.data : (meta && meta.dt) || "",
         pr: (meta && meta.pr) || "",
-        in: (meta && meta.in) || "", ip: (meta && meta.ip) || "",
+        in: (meta && meta.in) || "", ip: (meta && meta.ip) || "", im: (meta && meta.im) || "",
       };
       banco.docs[id] = { dados: JSON.parse(JSON.stringify(dados.dados)), m: novoMeta };
       salvar();
@@ -325,6 +325,7 @@
       if (!d || !podeVer(d.m)) return [404, { erro: "Orçamento não encontrado." }];
       d.m.in = instalacao;
       d.m.ip = instalacao && ["manha", "tarde"].includes(dados.periodo) ? dados.periodo : "";
+      d.m.im = String(dados.montador || "").replace(/\s+/g, " ").trim().slice(0, 40);
       salvar();
       return [200, { ok: true }];
     }
