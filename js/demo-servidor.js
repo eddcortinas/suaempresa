@@ -10,7 +10,7 @@
    ========================================================= */
 (() => {
   const CHAVE = "suaempresa-demo-servidor";
-  const VERSAO_DADOS = 4;
+  const VERSAO_DADOS = 5;
   const ADMIN = { usuario: "demo", senha: "demo" };
 
   // ?reiniciar no endereço: apaga tudo da demonstração neste aparelho e volta aos dados de exemplo
@@ -73,7 +73,8 @@
   };
   const item = (k, qtd = 1) => ({ qtd: String(qtd), ...IT[k] });
 
-  // [meses atrás, dia, tipo, status, cliente, itens, recibos, total]
+  // [meses atrás, dia, tipo, status, cliente, itens, recibos, total, convertido]
+  // convertido: pedido que nasceu como orçamento (dias antes da data do pedido)
   // recibos: [dias depois da data do documento, parte, valor, forma, parcelas]
   const P = "Pedido", O = "Orçamento";
   const DOCS = [
@@ -89,7 +90,7 @@
     [4, 25, P, "Instalado", 7, [item("blackoutQuarto"), item("blackoutFilho")], [[0, "entrada", 0.5, "Pix"], [14, "restante", 0.5, "Pix"]], 2191.27],
     // 3 meses
     [3, 2, O, "Instalado", 8, [item("roloEscritorio", 3)], [[0, "total", 1, "Cartão de crédito", 2]], 2055.97],
-    [3, 8, P, "Instalado", 9, [item("linhoSala")], [[0, "entrada", 0.5, "Dinheiro"], [12, "restante", 0.5, "Pix"]], 1190.4],
+    [3, 8, P, "Instalado", 9, [item("linhoSala")], [[0, "entrada", 0.5, "Dinheiro"], [12, "restante", 0.5, "Pix"]], 1190.4, 3],
     [3, 14, O, "Orçamento", 10, [item("doubleVision", 2)], [], 3594.1],
     [3, 20, O, "Perdido", 11, [item("horizontal", 2)], [], 728.01],
     [3, 27, P, "Instalado", 12, [item("roloSala"), item("instalacao")], [[0, "total", 1, "Pix"]], 2132.19],
@@ -102,14 +103,14 @@
     [1, 3, P, "Instalado", 2, [item("linhoSala"), item("blackoutFilho")], [[0, "entrada", 0.5, "Pix"], [20, "restante", 0.5, "Pix"]], 2129.51],
     [1, 9, O, "Aprovado", 6, [item("doubleVision"), item("roloCozinha")], [[0, "total", 1, "Cartão de crédito", 3]], 2136.04],
     [1, 14, O, "Perdido", 3, [item("painel", 2)], [], 2608.94],
-    [1, 18, P, "Pronto", 11, [item("blackoutQuarto"), item("roloEscritorio")], [[0, "entrada", 0.5, "Pix"]], 1937.48],
+    [1, 18, P, "Pronto", 11, [item("blackoutQuarto"), item("roloEscritorio")], [[0, "entrada", 0.5, "Pix"]], 1937.48, 3],
     [1, 24, O, "Orçamento", 10, [item("horizontal", 3)], [], 1092.01],
-    [1, 27, P, "Em produção", 13, [item("roloSala"), item("doubleVision")], [[0, "entrada", 0.4, "Dinheiro"]], 3929.24],
+    [1, 27, P, "Em produção", 13, [item("roloSala"), item("doubleVision")], [[0, "entrada", 0.4, "Dinheiro"]], 3929.24, 3],
     // Este mês
     [0, 1, P, "Instalado", 8, [item("vertical", 2), item("instalacao")], [[0, "total", 1, "Pix"]], 1647.36],
     [0, 2, O, "Aprovado", 15, [item("romana"), item("roloCozinha")], [[0, "entrada", 0.5, "Cartão de débito"]], 1040.34],
     [0, 3, O, "Orçamento", 5, [item("linhoSala"), item("blackoutQuarto")], [], 2442.55],
-    [0, 4, P, "Em produção", 7, [item("painel"), item("blackoutFilho")], [[0, "entrada", 0.5, "Pix"]], 2243.59],
+    [0, 4, P, "Em produção", 7, [item("painel"), item("blackoutFilho")], [[0, "entrada", 0.5, "Pix"]], 2243.59, 3],
     [0, 5, O, "Orçamento", 12, [item("doubleVision", 2)], [], 3594.1],
     [0, 6, P, "Aprovado", 1, [item("roloEscritorio", 2)], [], 1370.65],
     [0, 7, O, "Orçamento", 9, [item("roloSala")], [], 2132.19],
@@ -161,7 +162,9 @@
     const base = baseNumero(tipo, data);
     let maior = 0;
     Object.entries(banco.docs).forEach(([id, d]) => {
-      if (id !== ignorarId && String(d.m.n || "").startsWith(base)) maior = Math.max(maior, sequencia(d.m.n));
+      if (id === ignorarId) return;
+      // O nº do orçamento que virou pedido continua reservado
+      [d.m.n, d.m.oc].forEach((n) => { if (String(n || "").startsWith(base)) maior = Math.max(maior, sequencia(n)); });
     });
     return base + String(maior + 1).padStart(3, "0");
   }
@@ -188,7 +191,7 @@
     instalacaoVez = 0;
     banco = { versao: VERSAO_DADOS, docs: {}, contas: contasExemplo(), finVersao: 1, usuarios: {} };
     const ordenados = DOCS.map((d) => ({ d, data: noMes(d[0], d[1]) })).sort((a, b) => a.data.localeCompare(b.data));
-    ordenados.forEach(({ d: [, , tipo, status, ci, itens, recibos, total], data }, i) => {
+    ordenados.forEach(({ d: [, , tipo, status, ci, itens, recibos, total, convertido], data }, i) => {
       const [cliente, bairro, telefone] = CLIENTES[ci];
       const id = hex(8);
       const numero = proximoNumero(tipo, data);
@@ -206,15 +209,19 @@
           cliente, em: new Date(`${data}T15:00:00`).toISOString(), por: ADMIN.usuario,
         };
       });
+      // Pedido que veio de orçamento: o orçamento é de alguns dias antes, no mês dele
+      const dataOrc = convertido ? [maisDias(data, -convertido), data.slice(0, 8) + "01"].sort()[1] : "";
+      const origem = convertido ? proximoNumero(O, dataOrc) : "";
       const campos = {
         tipo, numero, data, cliente, telefone, bairro, cidade: "Sua cidade", vendedor: "Ana Souza",
+        orcamentoOrigem: origem, convertidoEm: origem ? data : "",
         validade: maisDias(data, 10), previsao: tipo === "Pedido" || status !== "Orçamento" ? maisDias(data, 15) : "",
         recibos: lista.length ? JSON.stringify(lista) : "",
       };
       const atualizado = new Date(Date.now() - (ordenados.length - i) * 36e5).toISOString();
       banco.docs[id] = {
         dados: { campos, itens: itens.map((x) => ({ ...x })) },
-        m: { n: numero, t: tipo, c: cliente, b: bairro, v: total, s: status, d: ADMIN.usuario, a: atualizado, x: 0, dt: data, pr: prontoExemplo(tipo, status), ...instalacaoExemplo(status) },
+        m: { n: numero, t: tipo, c: cliente, b: bairro, v: total, s: status, d: ADMIN.usuario, a: atualizado, x: 0, dt: data, pr: prontoExemplo(tipo, status), ...instalacaoExemplo(status), oc: origem, cv: origem ? data : "" },
       };
     });
     return banco;
@@ -253,7 +260,7 @@
 
     if (r === "GET /orcamentos") {
       const itens = Object.entries(banco.docs).filter(([, d]) => podeVer(d.m)).map(([id, { m }]) => ({
-        id, numero: m.n, tipo: m.t, cliente: m.c, bairro: m.b, total: m.v, status: m.s, dono: m.d, atualizado: m.a, data: m.dt || "", pronto: m.pr || "", instalacao: m.in || "", periodo: m.ip || "", montador: m.im || "", arquivado: !!m.x,
+        id, numero: m.n, tipo: m.t, cliente: m.c, bairro: m.b, total: m.v, status: m.s, dono: m.d, atualizado: m.a, data: m.dt || "", pronto: m.pr || "", instalacao: m.in || "", periodo: m.ip || "", montador: m.im || "", origem: m.oc || "", convertido: m.cv || "", arquivado: !!m.x,
       }));
       itens.sort((a, b) => String(b.atualizado).localeCompare(String(a.atualizado)));
       return [200, { orcamentos: itens }];
@@ -290,6 +297,11 @@
         pr: (meta && meta.pr) || "",
         in: (meta && meta.in) || "", ip: (meta && meta.ip) || "", im: (meta && meta.im) || "",
       };
+      // Orçamento que virou pedido: nº do orçamento de origem (oc) e dia em que virou pedido (cv)
+      if (novoMeta.t === "Pedido") {
+        novoMeta.oc = String(res.origem || "").trim().slice(0, 20);
+        novoMeta.cv = novoMeta.oc ? (/^\d{4}-\d{2}-\d{2}$/.test(String(res.convertido || "")) ? res.convertido : (meta && meta.cv) || iso(HOJE)) : "";
+      }
       banco.docs[id] = { dados: JSON.parse(JSON.stringify(dados.dados)), m: novoMeta };
       salvar();
       return [200, { id, numero, status: novoMeta.s }];
@@ -351,7 +363,7 @@
       docs.sort((a, b) => a.data.localeCompare(b.data) || sequencia(a.antigo) - sequencia(b.antigo) || String(a.d.m.a).localeCompare(String(b.d.m.a)));
       // Pedidos ficam com o número que já têm (tipo Pedido ou orçamento já aprovado); só os orçamentos são renumerados
       const ehPedido = (x) => x.tipo === "Pedido" || ["Aprovado", "Em produção", "Pronto", "Instalado"].includes(x.d.m.s);
-      const ocupados = new Set(docs.filter(ehPedido).map((x) => x.antigo));
+      const ocupados = new Set([...docs.filter(ehPedido).map((x) => x.antigo), ...docs.map((x) => x.d.m.oc).filter(Boolean)]);
       const contagem = {};
       docs.forEach((x) => {
         if (ehPedido(x)) { x.novo = x.antigo; return; }
