@@ -10,7 +10,7 @@
    ========================================================= */
 (() => {
   const CHAVE = "suaempresa-demo-servidor";
-  const VERSAO_DADOS = 5;
+  const VERSAO_DADOS = 6;
   const ADMIN = { usuario: "demo", senha: "demo" };
 
   // ?reiniciar no endereço: apaga tudo da demonstração neste aparelho e volta aos dados de exemplo
@@ -186,10 +186,24 @@
     return { in: maisDias(iso(HOJE), dias), ip: periodo, im: montador };
   }
 
+  function limparMontagem(m) {
+    const t = (v, n) => String(v || "").replace(/\s+/g, " ").trim().slice(0, n);
+    return {
+      id: t(m.id, 30), cliente: t(m.cliente, 60), telefone: String(m.telefone || "").replace(/\D/g, "").slice(0, 13),
+      endereco: t(m.endereco, 120), bairro: t(m.bairro, 60), obs: t(m.obs, 200),
+      instalacao: /^\d{4}-\d{2}-\d{2}$/.test(m.instalacao || "") ? m.instalacao : "",
+      periodo: ["manha", "tarde"].includes(m.periodo) ? m.periodo : "", montador: t(m.montador, 40), feita: !!m.feita,
+    };
+  }
+
   function criarExemplo() {
     prazoVez = 0;
     instalacaoVez = 0;
-    banco = { versao: VERSAO_DADOS, docs: {}, contas: contasExemplo(), finVersao: 1, usuarios: {} };
+    banco = { versao: VERSAO_DADOS, docs: {}, contas: contasExemplo(), finVersao: 1, usuarios: {}, montagens: [
+      // Montagem sem pedido de exemplo (aba Instalação)
+      { id: "mexemplo1", cliente: "Patrícia Gomes", telefone: "00987650011", endereco: "Rua das Palmeiras, 45", bairro: "Centro",
+        obs: "Montar 2 persianas que a cliente já tem", instalacao: maisDias(iso(HOJE), 1), periodo: "tarde", montador: "Carlos", feita: false },
+    ] };
     const ordenados = DOCS.map((d) => ({ d, data: noMes(d[0], d[1]) })).sort((a, b) => a.data.localeCompare(b.data));
     ordenados.forEach(({ d: [, , tipo, status, ci, itens, recibos, total, convertido], data }, i) => {
       const [cliente, bairro, telefone] = CLIENTES[ci];
@@ -338,6 +352,17 @@
       d.m.in = instalacao;
       d.m.ip = instalacao && ["manha", "tarde"].includes(dados.periodo) ? dados.periodo : "";
       d.m.im = String(dados.montador || "").replace(/\s+/g, " ").trim().slice(0, 40);
+      salvar();
+      return [200, { ok: true }];
+    }
+
+    // Montagens sem pedido (aba Instalação): uma lista da equipe
+    if (r === "GET /montagens") return [200, { montagens: JSON.parse(JSON.stringify(banco.montagens || [])) }];
+    if (r === "POST /montagens") {
+      const apagar = new Set((Array.isArray(dados.apagar) ? dados.apagar : []).map(String));
+      const novas = (Array.isArray(dados.salvar) ? dados.salvar : []).slice(0, 50).map(limparMontagem).filter((m) => m.id && m.cliente);
+      const ids = new Set(novas.map((m) => m.id));
+      banco.montagens = (banco.montagens || []).filter((m) => !apagar.has(m.id) && !ids.has(m.id)).concat(novas).slice(-500);
       salvar();
       return [200, { ok: true }];
     }
