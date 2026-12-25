@@ -224,6 +224,8 @@
         <!-- Aba Instalação: calendário, rotas, montagens sem pedido e relatório (js/painel.js) -->
         <section class="painel__aba" id="painel-instalacao" data-painel-aba="instalacao" role="tabpanel" aria-labelledby="aba-instalacao" hidden>
           <p class="producao__texto instalacao__texto">Toque num dia do calendário para ver as rotas da manhã e da tarde. Em cada pedido, escolha dia, período e montador e toque em Salvar. Montagem sem pedido: só o nome do cliente.</p>
+          <!-- Calendário e o dia escolhido ficam no alto -->
+          <div class="instalacao instalacao--topo" id="topo-instalacao"></div>
           <div class="rota-saida" id="rota-saida"></div>
           <div class="kpis kpis--etapas" id="kpis-instalacao"></div>
           <div class="instalacao" id="agenda-instalacao"></div>
@@ -645,7 +647,7 @@
   <!-- Painel e menu: carrega antes do gerador e só usa os dados dele depois que a página abriu -->
   <script src="js/demo-servidor.js?v=6" defer></script>
   <script src="js/rota.js?v=1" defer></script>
-  <script src="js/painel.js?v=18" defer></script>
+  <script src="js/painel.js?v=20" defer></script>
   <script src="js/orcamento.js?v=61" defer></script>
   <!-- Financeiro: dados (contas e extrato OFX), relatório do mês e a aba do painel -->
   <!-- Relatório da Produção (PDF e planilha), chamado pelo painel -->
