@@ -242,12 +242,25 @@
   }
 
   /* ---------- Rotas (as mesmas do servidor de verdade) ---------- */
+  /* Função de cada acesso (o administrador vê e faz tudo):
+     - vendedor: só os orçamentos e pedidos que ele mesmo fez
+     - financeiro: contas a pagar e a receber, e todos os documentos para dar baixa. Neles só muda os recibos
+     - instalador: agenda de instalação e montagens sem pedido. Dos pedidos recebe só nome, contato e endereço,
+       sem valores, itens nem recibos, e só pode marcar como Instalado
+     Acesso antigo, criado antes de existir a função, vale como vendedor. */
+  const PAPEIS = ["vendedor", "financeiro", "instalador"];
+  const papelValido = (p) => (PAPEIS.includes(p) ? p : "vendedor");
+  const nomeValido = (n) => String(n || "").replace(/\s+/g, " ").trim().slice(0, 60);
+  const CAMPOS_INSTALADOR = ["tipo", "numero", "data", "cliente", "telefone", "endereco", "bairro", "cidade", "cep", "previsao"];
+  // Pedidos que entram na agenda de instalação
+  const paraInstalar = (m) => !m.x && ["Aprovado", "Em produção", "Pronto", "Instalado"].concat(m.t === "Pedido" ? ["Orçamento"] : []).includes(m.s || "Orçamento");
+  const SEM_PERMISSAO = [403, { erro: "Seu acesso não permite fazer isso." }];
   function quemE(acesso) {
     const m = /^demo:(.+)$/.exec(acesso || "");
     if (!m) return null;
     if (m[1] === ADMIN.usuario) return { u: ADMIN.usuario, adm: true };
     const reg = banco.usuarios[m[1]];
-    return reg && reg.ativo ? { u: m[1], adm: false } : null;
+    return reg && reg.ativo ? { u: m[1], adm: false, papel: papelValido(reg.papel), nome: reg.nome || "" } : null;
   }
 
   function tratar(metodo, rota, dados, acesso) {
@@ -260,21 +273,23 @@
       const usuario = String(dados.usuario || "").trim().toLowerCase();
       const senha = String(dados.senha || "").trim();
       if (!usuario || !senha) return [400, { erro: "Informe login e senha." }];
-      if (usuario === ADMIN.usuario && senha === ADMIN.senha) return [200, { acesso: `demo:${usuario}`, usuario, adm: true }];
+      if (usuario === ADMIN.usuario && senha === ADMIN.senha) return [200, { acesso: `demo:${usuario}`, usuario, adm: true, papel: "admin", nome: "" }];
       const reg = banco.usuarios[usuario];
       if (!reg || reg.senha !== senha) return [401, { erro: "Login ou senha incorretos." }];
       if (!reg.ativo) return [403, { erro: "Seu acesso está bloqueado. Fale com o administrador." }];
-      return [200, { acesso: `demo:${usuario}`, usuario, adm: false }];
+      return [200, { acesso: `demo:${usuario}`, usuario, adm: false, papel: papelValido(reg.papel), nome: reg.nome || "" }];
     }
 
     const quem = quemE(acesso);
     if (!quem) return [401, { erro: "Entre novamente." }];
-    if (r === "GET /eu") return [200, { usuario: quem.u, adm: quem.adm }];
-    const podeVer = (m) => quem.adm || m.d === quem.u;
+    if (r === "GET /eu") return [200, { usuario: quem.u, adm: quem.adm, papel: quem.adm ? "admin" : quem.papel, nome: quem.nome || "" }];
+    const papel = quem.adm ? "admin" : quem.papel;
+    const instalador = papel === "instalador", financeiro = papel === "financeiro";
+    const podeVer = (m) => quem.adm || financeiro || (instalador ? paraInstalar(m) : m.d === quem.u);
 
     if (r === "GET /orcamentos") {
       const itens = Object.entries(banco.docs).filter(([, d]) => podeVer(d.m)).map(([id, { m }]) => ({
-        id, numero: m.n, tipo: m.t, cliente: m.c, bairro: m.b, total: m.v, status: m.s, dono: m.d, atualizado: m.a, data: m.dt || "", pronto: m.pr || "", instalacao: m.in || "", periodo: m.ip || "", montador: m.im || "", origem: m.oc || "", convertido: m.cv || "", arquivado: !!m.x,
+        id, numero: m.n, tipo: m.t, cliente: m.c, bairro: m.b, total: instalador ? 0 : m.v, status: m.s, dono: m.d, atualizado: m.a, data: m.dt || "", pronto: m.pr || "", instalacao: m.in || "", periodo: m.ip || "", montador: m.im || "", origem: m.oc || "", convertido: m.cv || "", arquivado: !!m.x,
       }));
       itens.sort((a, b) => String(b.atualizado).localeCompare(String(a.atualizado)));
       return [200, { orcamentos: itens }];
@@ -287,9 +302,26 @@
       const id = caminho.split("/")[2];
       const d = banco.docs[id];
       if (!d || !podeVer(d.m)) return [404, { erro: "Orçamento não encontrado." }];
+      if (instalador) {
+        const c = d.dados.campos || {};
+        const campos = Object.fromEntries(CAMPOS_INSTALADOR.filter((k) => c[k]).map((k) => [k, c[k]]));
+        return [200, { id, status: d.m.s, dono: d.m.d, arquivado: !!d.m.x, dados: { campos, itens: [] } }];
+      }
       return [200, { id, status: d.m.s, dono: d.m.d, arquivado: !!d.m.x, dados: JSON.parse(JSON.stringify(d.dados)) }];
     }
     if (r === "POST /orcamentos") {
+      if (instalador) return SEM_PERMISSAO;
+      if (financeiro) {
+        // Financeiro: só guarda os recibos num documento que já existe; o resto fica como estava
+        const d = banco.docs[String(dados.id || "")];
+        const novos = dados.dados && dados.dados.campos ? dados.dados.campos.recibos : undefined;
+        if (!dados.id || typeof novos !== "string") return SEM_PERMISSAO;
+        if (!d) return [404, { erro: "Orçamento não encontrado." }];
+        d.dados.campos = { ...(d.dados.campos || {}), recibos: novos };
+        d.m.a = new Date().toISOString();
+        salvar();
+        return [200, { id: dados.id, numero: d.m.n, status: d.m.s }];
+      }
       const res = dados.resumo || {};
       if (!dados.dados || typeof dados.dados !== "object") return [400, { erro: "Nada para salvar." }];
       let id = String(dados.id || "");
@@ -321,6 +353,7 @@
       return [200, { id, numero, status: novoMeta.s }];
     }
     if (r === "POST /orcamentos/status" || r === "POST /orcamentos/arquivar") {
+      if (financeiro || (instalador && !(r.endsWith("/status") && dados.status === "Instalado"))) return SEM_PERMISSAO;
       const d = banco.docs[String(dados.id || "")];
       if (!d || !podeVer(d.m)) return [404, { erro: "Orçamento não encontrado." }];
       if (r.endsWith("/status")) {
@@ -334,6 +367,7 @@
 
     // Data em que o pedido fica pronto (tela Produção). Não mexe em "atualizado".
     if (r === "POST /orcamentos/pronto") {
+      if (financeiro || instalador) return SEM_PERMISSAO;
       const pronto = String(dados.pronto || "");
       if (pronto && !/^\d{4}-\d{2}-\d{2}$/.test(pronto)) return [400, { erro: "Data inválida." }];
       const d = banco.docs[String(dados.id || "")];
@@ -345,6 +379,7 @@
 
     // Instalação agendada (aba Instalação da Produção): dia e período (manha ou tarde). Não mexe em "atualizado".
     if (r === "POST /orcamentos/instalacao") {
+      if (financeiro) return SEM_PERMISSAO;
       const instalacao = String(dados.instalacao || "");
       if (instalacao && !/^\d{4}-\d{2}-\d{2}$/.test(instalacao)) return [400, { erro: "Data inválida." }];
       const d = banco.docs[String(dados.id || "")];
@@ -357,6 +392,7 @@
     }
 
     // Montagens sem pedido (aba Instalação): uma lista da equipe
+    if (caminho === "/montagens" && !quem.adm && !instalador) return SEM_PERMISSAO;
     if (r === "GET /montagens") return [200, { montagens: JSON.parse(JSON.stringify(banco.montagens || [])) }];
     if (r === "POST /montagens") {
       const apagar = new Set((Array.isArray(dados.apagar) ? dados.apagar : []).map(String));
@@ -367,7 +403,7 @@
       return [200, { ok: true }];
     }
 
-    if (!quem.adm) return [403, { erro: "Só o administrador pode fazer isso." }];
+    if (!quem.adm && !(financeiro && caminho === "/financeiro")) return [403, { erro: "Só o administrador pode fazer isso." }];
 
     if (r === "GET /financeiro") return [200, { contas: JSON.parse(JSON.stringify(banco.contas)), versao: banco.finVersao }];
     if (r === "POST /financeiro") {
@@ -403,7 +439,7 @@
       return [200, { total: docs.length, pedidos: docs.filter(ehPedido).length, aplicado: !!dados.aplicar, mudancas: mudancas.map((x) => ({ id: x.id, tipo: x.tipo, cliente: x.d.m.c || "", data: x.data, de: x.antigo, para: x.novo })) }];
     }
     if (r === "GET /usuarios") {
-      const usuarios = Object.entries(banco.usuarios).map(([email, u]) => ({ email, ativo: u.ativo, criado: u.criado }));
+      const usuarios = Object.entries(banco.usuarios).map(([email, u]) => ({ email, ativo: u.ativo, criado: u.criado, nome: u.nome || "", papel: papelValido(u.papel) }));
       usuarios.sort((a, b) => a.email.localeCompare(b.email));
       return [200, { usuarios }];
     }
@@ -413,9 +449,18 @@
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return [400, { erro: "E-mail inválido." }];
       if (senha.length < 6) return [400, { erro: "A senha precisa ter pelo menos 6 caracteres." }];
       const antigo = banco.usuarios[email];
-      banco.usuarios[email] = { senha, ativo: true, criado: antigo ? antigo.criado : new Date().toISOString() };
+      banco.usuarios[email] = { senha, ativo: true, criado: antigo ? antigo.criado : new Date().toISOString(),
+        nome: nomeValido(dados.nome) || (antigo && antigo.nome) || "", papel: papelValido(dados.papel || (antigo && antigo.papel)) };
       salvar();
-      return [200, { ok: true, atualizado: !!antigo }];
+      return [200, { ok: true, atualizado: !!antigo, papel: banco.usuarios[email].papel }];
+    }
+    if (r === "POST /usuarios/papel") {
+      const u = banco.usuarios[String(dados.email || "").trim().toLowerCase()];
+      if (!PAPEIS.includes(dados.papel)) return [400, { erro: "Função inválida." }];
+      if (!u) return [404, { erro: "E-mail não encontrado." }];
+      u.papel = dados.papel;
+      salvar();
+      return [200, { ok: true, papel: u.papel }];
     }
     if (r === "POST /usuarios/status") {
       const u = banco.usuarios[String(dados.email || "").trim().toLowerCase()];
