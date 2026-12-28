@@ -447,7 +447,7 @@
       const email = String(dados.email || "").trim().toLowerCase();
       const senha = String(dados.senha || "").trim();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return [400, { erro: "E-mail inválido." }];
-      if (senha.length < 6) return [400, { erro: "A senha precisa ter pelo menos 6 caracteres." }];
+      if (senha.length < 10) return [400, { erro: "A senha precisa ter pelo menos 10 caracteres." }];
       const antigo = banco.usuarios[email];
       banco.usuarios[email] = { senha, ativo: true, criado: antigo ? antigo.criado : new Date().toISOString(),
         nome: nomeValido(dados.nome) || (antigo && antigo.nome) || "", papel: papelValido(dados.papel || (antigo && antigo.papel)) };
